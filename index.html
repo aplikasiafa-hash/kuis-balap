@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b1530">
+<title>Kuis Balap – Pemain</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏁</text></svg>">
+<link rel="stylesheet" href="css/app.css">
+<script src="js/config.js"></script>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+<style>
+  /* ---------- layar masuk ---------- */
+  #join { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; background: radial-gradient(ellipse at center, rgba(11,21,48,.25), rgba(11,21,48,.75)); }
+  .join-card { width: min(420px, 100%); padding: 26px 24px 22px; }
+  .brand { text-align: center; margin-bottom: 18px; }
+  .brand .logo { font-size: 44px; line-height: 1; filter: drop-shadow(0 4px 10px rgba(0,0,0,.4)); }
+  .brand h1 { margin: 6px 0 2px; font-size: 28px; font-weight: 900; letter-spacing: -.01em; background: linear-gradient(90deg, #ffd84d, #ff8a3d); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .brand p { margin: 0; color: var(--muted); font-size: 13.5px; }
+  #codeInp { text-transform: uppercase; letter-spacing: .35em; font-size: 24px; font-weight: 900; text-align: center; }
+  .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+  .sw { aspect-ratio: 1; border-radius: 12px; border: 3px solid transparent; box-shadow: inset 0 -4px 0 rgba(0,0,0,.2); }
+  .sw.on { border-color: #fff; transform: scale(1.06); }
+  #joinErr { color: #ffb4c0; font-weight: 700; min-height: 20px; font-size: 13.5px; margin: 4px 0 8px; text-align: center; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  #hud > * { pointer-events: auto; }
+  .me-card { position: absolute; left: 12px; top: 12px; padding: 12px 14px; width: 250px; }
+  .me-row { display: flex; align-items: center; gap: 10px; }
+  .dot { width: 26px; height: 26px; border-radius: 9px; box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); flex: none; }
+  .me-name { font-weight: 900; font-size: 15px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chips { display: flex; gap: 6px; margin-top: 8px; }
+  .chip { flex: 1; text-align: center; font-size: 12px; font-weight: 900; padding: 5px 0; border-radius: 8px; background: rgba(255,255,255,.1); color: var(--muted); }
+  .chip.done { background: var(--green); color: #032312; }
+  .chip.cur { background: var(--yellow); color: #3a2800; box-shadow: 0 0 0 2px #fff; }
+  .coins { display: flex; gap: 12px; font-weight: 800; font-size: 13.5px; margin-top: 8px; }
+  .next-hint { margin-top: 8px; font-size: 12px; padding: 7px 9px; border-radius: 10px; background: rgba(255,255,255,.07); }
+  .top-pill { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); padding: 8px 16px; font-weight: 800; font-size: 13.5px; display: flex; gap: 14px; align-items: center; white-space: nowrap; }
+  .tools { position: absolute; right: 12px; top: 12px; display: flex; gap: 8px; }
+  .icon-btn { width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: #fff; font-size: 18px; display: grid; place-items: center; box-shadow: var(--shadow); }
+  #conn { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 60; padding: 8px 14px; border-radius: 10px; background: #b45309; font-weight: 800; font-size: 13px; }
+
+  /* joystick */
+  #joy { position: absolute; left: 22px; bottom: 26px; width: 132px; height: 132px; border-radius: 50%; background: rgba(15, 30, 80, .45); border: 2px solid rgba(160,190,255,.35); touch-action: none; }
+  #joy .knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #6fe3ff, #1d7fd6); border: 3px solid rgba(255,255,255,.85); box-shadow: 0 0 18px rgba(80,200,255,.55); }
+  #joyHint { position: absolute; left: 14px; bottom: 6px; font-size: 11px; color: #dbe6ff; background: rgba(10,20,50,.6); padding: 2px 8px; border-radius: 8px; }
+  .emotes { position: absolute; right: 12px; bottom: 16px; display: grid; grid-template-columns: repeat(4, 46px); gap: 7px; padding: 9px; }
+  .emotes button { height: 46px; border-radius: 12px; border: 0; background: rgba(255,255,255,.1); font-size: 22px; }
+  .emotes button:active { transform: scale(.92); }
+  #driveBtn { position: absolute; right: 12px; bottom: 140px; }
+  #enterBtn { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); font-size: 17px; padding: 14px 22px; animation: bob 1.2s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateX(-50%) translateY(-4px); } }
+
+  /* ---------- lomba ---------- */
+  #raceTop { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); width: min(760px, calc(100% - 24px)); padding: 10px 16px 12px; }
+  .rt-row { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 13.5px; gap: 10px; }
+  .track { position: relative; height: 14px; margin-top: 9px; border-radius: 9px; background: rgba(255,255,255,.12); }
+  .track .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 9px; background: linear-gradient(90deg, #19c3f5, #ffc83d); width: 0; transition: width .5s; }
+  .track .mk { position: absolute; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; border: 2px solid #fff; transition: left .6s; }
+  .track .mk.me { width: 20px; height: 20px; margin: -10px 0 0 -10px; z-index: 2; box-shadow: 0 0 0 3px #ffc83d; }
+  .track .flag { position: absolute; right: -6px; top: -7px; font-size: 18px; }
+  #timer.warn { color: #ff8fa3; }
+  #qPanel { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(980px, calc(100% - 20px)); padding: 12px 16px 14px; }
+  .q-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; font-weight: 800; }
+  .q-head .grow { flex: 1; }
+  .q-tag { padding: 4px 10px; border-radius: 8px; background: var(--yellow); color: #3a2800; font-size: 11.5px; font-weight: 900; text-transform: uppercase; letter-spacing: .03em; }
+  .q-tag.r2 { background: var(--cyan); color: #032333; }
+  .q-text { font-size: 18px; font-weight: 800; margin: 10px 2px 10px; line-height: 1.35; max-height: 28vh; overflow: auto; }
+  .q-img { max-height: 22vh; max-width: 100%; border-radius: 10px; display: block; margin: 0 auto 10px; background: #fff; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .opt { display: flex; align-items: center; gap: 10px; text-align: left; padding: 11px 12px; border-radius: 12px; border: 1.5px solid rgba(160,190,255,.3); background: rgba(40, 70, 170, .45); color: #fff; font-weight: 700; font-size: 15px; min-height: 50px; transition: background .15s, transform .08s; }
+  .opt:hover:not(:disabled) { background: rgba(60, 100, 220, .65); }
+  .opt:active:not(:disabled) { transform: scale(.98); }
+  .opt .lt { width: 30px; height: 30px; flex: none; border-radius: 9px; display: grid; place-items: center; font-weight: 900; color: #fff; }
+  .opt:nth-child(1) .lt { background: #19c3f5; } .opt:nth-child(2) .lt { background: #22c55e; } .opt:nth-child(3) .lt { background: #ff8a3d; } .opt:nth-child(4) .lt { background: #ec4899; } .opt:nth-child(5) .lt { background: #9b5cff; }
+  .opt.ok { background: #15803d !important; border-color: #86efac; }
+  .opt.bad { background: #b91c1c !important; border-color: #fca5a5; }
+  .opt.pend { outline: 2px dashed #ffc83d; }
+  .opt:disabled { cursor: default; }
+  #qPanel.mini .q-text, #qPanel.mini .opts, #qPanel.mini .q-img, #qPanel.mini .q-exp { display: none; }
+  .q-exp { margin-top: 8px; font-size: 13px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.08); }
+  .stall { margin-top: 8px; text-align: center; font-weight: 900; color: #ffb4c0; }
+  #bigMsg { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 30; font-size: clamp(46px, 11vw, 120px); font-weight: 900; color: #fff; text-shadow: 0 6px 0 rgba(0,0,0,.25), 0 0 30px rgba(0,0,0,.35); pointer-events: none; white-space: nowrap; }
+  #bigMsg.pop { animation: big .7s ease-out; }
+  @keyframes big { from { transform: translate(-50%, -50%) scale(1.8); opacity: 0; } }
+  #floatTxt { position: fixed; left: 50%; top: 52%; transform: translateX(-50%); z-index: 31; font-size: 30px; font-weight: 900; pointer-events: none; text-shadow: 0 3px 0 rgba(0,0,0,.3); }
+  #floatTxt.go { animation: up 1s ease-out forwards; }
+  @keyframes up { from { opacity: 1; transform: translate(-50%, 0) scale(1.1); } to { opacity: 0; transform: translate(-50%, -70px) scale(1); } }
+  #waitBox { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 14px 20px; font-weight: 800; text-align: center; }
+
+  /* materi */
+  .materi-body { font-size: 15px; line-height: 1.6; }
+  .materi-body img { max-width: 100%; border-radius: 12px; margin: 6px 0; background: #fff; }
+  .materi-body h4 { margin: 12px 0 4px; color: var(--yellow); }
+  .materi-body ul { padding-left: 20px; margin: 6px 0; }
+  .video { position: relative; padding-top: 56.25%; border-radius: 12px; overflow: hidden; margin: 8px 0; background: #000; }
+  .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+
+  @media (max-width: 720px) {
+    .me-card { width: 190px; padding: 9px 10px; }
+    .me-name { font-size: 13px; }
+    .coins { font-size: 12px; gap: 8px; }
+    .next-hint { display: none; }
+    .top-pill { top: auto; bottom: 168px; font-size: 12px; padding: 6px 12px; }
+    #joy { width: 112px; height: 112px; left: 14px; bottom: 22px; }
+    #joy .knob { width: 50px; height: 50px; margin: -25px 0 0 -25px; }
+    .emotes { grid-template-columns: repeat(4, 38px); gap: 5px; padding: 6px; }
+    .emotes button { height: 38px; font-size: 18px; }
+    #driveBtn { bottom: 112px; }
+    .q-text { font-size: 15.5px; margin: 8px 0; }
+    .opts { grid-template-columns: 1fr; gap: 6px; }
+    .opt { min-height: 42px; padding: 8px 10px; font-size: 14px; }
+    #raceTop { top: 8px; padding: 8px 10px 10px; width: calc(100% - 70px); left: 8px; transform: none; }
+    .tools { flex-direction: column; top: 8px; right: 8px; gap: 6px; }
+    .icon-btn { width: 40px; height: 40px; font-size: 16px; }
+  }
+  @media (max-width: 720px) and (orientation: portrait) {
+    body.racing .tools { display: none; }
+  }
+  @media (min-width: 721px) { #joyHint { display: block; } }
+</style>
+</head>
+<body>
+<div class="kb-stage" id="stage"></div>
+
+<!-- ============ MASUK ============ -->
+<div id="join">
+  <form class="join-card glass" id="joinForm" autocomplete="off">
+    <div class="brand">
+      <div class="logo">🏁🤖</div>
+      <h1 id="appName">Kuis Balap</h1>
+      <p>Belajar keliling kota, lalu berlomba sambil menjawab soal!</p>
+    </div>
+    <div class="field"><label>Kode Room dari Guru</label><input class="inp" id="codeInp" maxlength="8" placeholder="ABC123" required></div>
+    <div class="field"><label>Nama Lengkap</label><input class="inp" id="nameInp" maxlength="24" placeholder="Nama kamu" required></div>
+    <div class="field"><label>Kelas (opsional)</label><input class="inp" id="kelasInp" maxlength="16" placeholder="mis. X-1"></div>
+    <div class="field"><label>Warna Robot</label><div class="swatches" id="swatches"></div></div>
+    <div id="joinErr"></div>
+    <button class="btn yellow block" id="joinBtn" style="font-size:17px;padding:13px">Masuk Kota 🚀</button>
+  </form>
+</div>
+
+<!-- ============ HUD ============ -->
+<div id="hud" class="hidden">
+  <div class="me-card glass" id="meCard">
+    <div class="me-row">
+      <div class="dot" id="meDot"></div>
+      <div style="min-width:0">
+        <div class="me-name" id="meName">-</div>
+        <div class="small muted" id="meSub">-</div>
+      </div>
+    </div>
+    <div class="coins"><span>🪙 <b id="meCoins">0</b> koin</span><span>⭐ <b id="mePoin">0</b> poin</span></div>
+    <div id="learnBox" class="hidden">
+      <div class="chips" id="chips"></div>
+      <div class="next-hint" id="nextHint"></div>
+    </div>
+  </div>
+  <div class="top-pill glass" id="topPill"><span id="locTxt">📍 Plaza Metropolis</span><span class="muted" id="onlineTxt">👥 0</span></div>
+  <div class="tools">
+    <button class="icon-btn" id="sndBtn" title="Suara">🔊</button>
+    <button class="icon-btn" id="setBtn" title="Pengaturan">⚙️</button>
+    <button class="icon-btn" id="fsBtn" title="Layar penuh">⛶</button>
+  </div>
+
+  <div id="plazaUI">
+    <div id="joy"><div class="knob"></div></div>
+    <div id="joyHint" class="hidden">Geser bulatan / tombol panah · WASD</div>
+    <button class="btn purple sm hidden" id="driveBtn">🚗 Naik Mobil</button>
+    <div class="emotes glass" id="emotes"></div>
+    <button class="btn yellow hidden" id="enterBtn">📖 Masuk Gedung</button>
+  </div>
+
+  <div id="raceUI" class="hidden">
+    <div id="raceTop" class="glass">
+      <div class="rt-row"><span id="rtMode">🏎️ Balap Mobil</span><span id="rtDist">0 / 2000 m</span><span id="rtPos">Posisi -</span><span id="timer">⏱ 10:00</span></div>
+      <div class="track" id="track"><div class="fill" id="trackFill"></div><span class="flag">🏁</span></div>
+    </div>
+    <div id="qPanel" class="glass hidden">
+      <div class="q-head">
+        <span class="q-tag" id="qTag">Putaran Utama (Berpoin Nilai)</span>
+        <span id="qNo">Soal ke-1 dari 10</span>
+        <span class="grow"></span>
+        <span id="qScore" class="muted">Progres 0/10 · ✓0 ✗0</span>
+        <button class="btn ghost xs" id="qMini">Kecilkan</button>
+      </div>
+      <div class="q-text" id="qText"></div>
+      <img class="q-img hidden" id="qImg" alt="">
+      <div class="opts" id="opts"></div>
+      <div class="q-exp hidden" id="qExp"></div>
+      <div class="stall hidden" id="stall"></div>
+    </div>
+    <div id="waitBox" class="glass hidden"></div>
+  </div>
+</div>
+<div id="conn" class="hidden">🔄 Menyambungkan ulang…</div>
+<div id="bigMsg" class="hidden"></div>
+<div id="floatTxt"></div>
+
+<script type="module" src="js/player.js"></script>
+</body>
+</html>
