@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>Kuis Balap – Panel Guru</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎓</text></svg>">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=3">
 <script src="js/config.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 <style>
@@ -108,14 +108,31 @@
   .tbl td.n { text-align: right; font-variant-numeric: tabular-nums; }
   .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; background: rgba(255,255,255,.1); }
   .race-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
-  .mode-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  .mode-card { padding: 12px 6px; border-radius: 14px; border: 2px solid var(--line); background: rgba(255,255,255,.05); text-align: center; font-weight: 800; }
-  .mode-card .ic { font-size: 30px; display: block; }
+  .mode-scroll { max-height: 38vh; overflow: auto; padding-right: 4px; }
+  .mode-cat { font-size: 11.5px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; color: var(--yellow); margin: 10px 0 6px; }
+  .mode-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 7px; }
+  .mode-card { padding: 9px 4px; border-radius: 12px; border: 2px solid var(--line); background: rgba(255,255,255,.05); text-align: center; font-weight: 800; font-size: 12.5px; line-height: 1.2; }
+  .mode-card .ic { font-size: 26px; display: block; margin-bottom: 3px; }
   .mode-card.on { border-color: var(--yellow); background: rgba(255,200,61,.12); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .chk { display: flex; gap: 8px; align-items: center; font-weight: 700; font-size: 14px; margin: 6px 0; }
   .chk input { width: 18px; height: 18px; accent-color: #19c3f5; }
-  @media (max-width: 1200px) { #ctrlBar { width: calc(100% - 24px); min-width: 0; top: auto; bottom: 12px; } #monPanel { width: 230px; } #sidePanel { width: 290px; } #raceBoard { bottom: 150px; } }
+  .orbit-hint { left: 50%; bottom: 12px; transform: translateX(-50%); padding: 7px 14px; font-size: 12.5px; font-weight: 700; pointer-events: none; white-space: nowrap; }
+  /* ---------- LMS ---------- */
+  .lms-box { margin-top: 10px; padding: 12px; border-radius: 14px; background: rgba(25,195,245,.07); border: 1px solid rgba(25,195,245,.25); }
+  .lms-h { font-weight: 900; font-size: 13px; letter-spacing: .03em; margin-bottom: 4px; color: #7dd3fc; }
+  .lms-sub { margin: 2px 0 8px 26px; }
+  .ktbl td.kc { cursor: pointer; white-space: nowrap; text-align: center; font-size: 13px; }
+  .ktbl td.kc:hover { background: rgba(255,255,255,.08); }
+  .ktbl td.kc.done { background: rgba(34,197,94,.08); }
+  .ktbl th { text-align: center; }
+  .sc { display: inline-block; min-width: 26px; padding: 1px 6px; border-radius: 8px; font-weight: 900; font-size: 12px; }
+  .sc.ok { background: rgba(34,197,94,.2); color: #86efac; } .sc.bad { background: rgba(255,77,109,.2); color: #fca5a5; } .sc.new { background: rgba(255,200,61,.2); }
+  .okc { color: #86efac; } .badc { color: #fca5a5; }
+  .kd-sec { padding: 12px 0; border-bottom: 1px dashed rgba(255,255,255,.12); }
+  .kd-text { white-space: pre-wrap; background: rgba(0,0,0,.22); padding: 10px 12px; border-radius: 10px; margin: 8px 0; max-height: 30vh; overflow: auto; }
+  .kd-img { max-width: 100%; max-height: 46vh; border-radius: 10px; background: #fff; display: block; margin: 6px 0; }
+  @media (max-width: 1200px) { .orbit-hint { bottom: 136px; } #ctrlBar { width: calc(100% - 24px); min-width: 0; top: auto; bottom: 12px; } #monPanel { width: 230px; } #sidePanel { width: 290px; } #raceBoard { bottom: 150px; } }
   @media (max-width: 860px) { .bank { grid-template-columns: 1fr; height: auto; } .ed-head { grid-template-columns: 1fr; } #monPanel { display: none; } #sidePanel { width: 250px; } }
   @media print { body * { visibility: hidden; } #printArea, #printArea * { visibility: visible; color: #000 !important; } #printArea { position: absolute; left: 0; top: 0; width: 100%; } .tbl th { background: #eee !important; } }
 </style>
@@ -141,10 +158,12 @@
       <button class="tab on" data-tab="live">🎮 Kelas Live</button>
       <button class="tab" data-tab="bank">📝 Bank Soal</button>
       <button class="tab" data-tab="materi">🏛️ Materi Gedung</button>
+      <button class="tab" data-tab="karya">📚 Hasil Kerja</button>
       <button class="tab" data-tab="nilai">📊 Nilai & Refleksi</button>
     </nav>
     <div class="grow"></div>
     <span class="room-badge hidden" id="roomBadge" title="Tampilkan kode & QR besar"></span>
+    <button class="btn ghost sm" id="setBtn" title="Pengaturan penyimpanan gambar (GitHub)">⚙️</button>
     <button class="btn ghost sm" id="logoutBtn">Keluar</button>
   </div>
   <main class="tabview">
@@ -183,10 +202,12 @@
             <div class="kv"><span>Total terdaftar</span><b id="kTotal">0</b></div>
             <div class="kv"><span>Selesai 5 gedung</span><b id="kLearn">0</b></div>
             <div class="kv"><span>Refleksi masuk</span><b id="kRefl">0</b></div>
-            <div class="kv" title="Pesan masuk ke server dari semua siswa di room ini. 20 pesan = 1 request kuota gratis."><span>Pesan masuk (≈ request)</span><b id="kMsg">0</b></div>
+            <div class="kv" title="Sambungan siswa/guru ke room & pesan yang dikirim siswa ke server"><span>Sambungan · pesan</span><b id="kMsg">0</b></div>
+            <div class="kv" title="Perkiraan pemakaian kuota gratis Cloudflare oleh room ini: tiap sambungan ≈ 1 request, tiap 20 pesan ≈ 1 request. Kuota gratis 100.000/hari, reset 08.00 WITA."><span>Pemakaian kuota</span><b id="kReq">0</b></div>
           </div>
           <div class="field" style="margin:10px 0 0"><label>Frekuensi posisi (kuota)</label>
-            <select class="inp" id="posRate"><option value="500">Halus · 0,5 dtk</option><option value="1000">Normal · 1 dtk</option><option value="2000">Hemat · 2 dtk</option><option value="3000">Super hemat · 3 dtk</option></select></div>
+            <select class="inp" id="posRate"><option value="500">Halus · 0,5 dtk (boros)</option><option value="1000">Normal · 1 dtk</option><option value="2000">Hemat · 2 dtk (disarankan)</option><option value="3000">Super hemat · 3 dtk</option><option value="0">Mati · paling hemat</option></select>
+            <div class="small muted" style="margin-top:4px">"Mati" = siswa tetap bisa jalan & belajar, hanya posisi teman tidak bergerak di layar.</div></div>
           <div class="row" style="margin-top:10px">
             <button class="btn ghost sm" id="clearOffBtn" style="flex:1">🧹 Hapus offline</button>
             <button class="btn ghost sm" id="closeRoomBtn" style="flex:1">🚪 Ganti room</button>
@@ -225,6 +246,7 @@
           <div class="small muted" style="text-align:center;margin-bottom:6px" id="raceInfo"></div>
           <div id="rbList"></div>
         </div>
+        <div class="ov glass orbit-hint hidden" id="orbitHint">🖱️ Seret layar = putar kamera 360° · gulir = zoom · klik 🏆/🎯 untuk kembali</div>
         <div id="podium" class="hidden"></div>
       </div>
       <button class="btn cyan sm hidden" id="showPanels">👁️ Tampilkan Panel</button>
@@ -234,8 +256,9 @@
     <section class="page hidden" id="tab-bank">
       <div class="bank">
         <aside class="glass">
-          <div class="row" style="margin-bottom:10px"><button class="btn yellow sm" id="newPkgBtn" style="flex:1">＋ Paket Baru</button><button class="btn ghost sm" id="importBtn" title="Impor file JSON / CSV">⬆ Impor</button></div>
-          <input type="file" id="importFile" accept=".json,.csv,.txt,.tsv" class="hidden">
+          <div class="row" style="margin-bottom:10px"><button class="btn yellow sm" id="newPkgBtn" style="flex:1">＋ Paket Baru</button><button class="btn ghost sm" id="importBtn" title="Impor soal dari file Word (.docx, beserta gambar), Excel CSV, atau JSON">⬆ Impor</button></div>
+          <input type="file" id="importFile" accept=".docx,.json,.csv,.txt,.tsv" class="hidden">
+          <div class="small muted" style="margin:-2px 0 10px">⬆ Impor: Word (.docx + gambar), CSV, JSON · ⚙️ atur GitHub untuk menyimpan gambar.</div>
           <input class="inp" id="pkgSearch" placeholder="Cari paket…" style="padding:7px 10px;margin-bottom:10px">
           <div id="pkgList"><div class="muted small">Memuat…</div></div>
         </aside>
@@ -247,12 +270,26 @@
     <section class="page hidden" id="tab-materi">
       <div class="wrap">
         <div class="row" style="margin-bottom:12px">
-          <h3 class="sec" style="margin:0;flex:1">🏛️ Materi 5 Gedung Belajar (G1–G5)</h3>
+          <h3 class="sec" style="margin:0;flex:1">🏛️ Gedung Belajar (G1–G5) · Kelas LMS</h3>
           <label class="chk"><input type="checkbox" id="mOrder"> Wajib berurutan G1 → G5</label>
-          <button class="btn yellow" id="mSave">💾 Simpan Materi</button>
+          <button class="btn purple sm" id="mAllQuiz">⚡ Kuis di Semua Gedung</button>
+          <span class="small" id="mState"></span>
+          <button class="btn yellow hidden" id="mSave">💾 Simpan Materi</button>
         </div>
-        <p class="muted small" style="margin-top:0">Siswa berjalan ke cincin kuning di depan gedung, membaca materi, lalu mendapat 10 koin. Format isi: <b>**tebal**</b>, <i>*miring*</i>, baris diawali "- " menjadi poin, "# " menjadi subjudul. Setelah menyimpan, tekan <b>Mulai Belajar</b> lagi di Kelas Live agar materi terbaru terkirim.</p>
+        <p class="muted small" style="margin-top:0">Setiap gedung bisa menjadi kelas mini: <b>📖 Materi → 📝 Kuis (dengan KKM) → 📤 Tugas</b>. Siswa berjalan ke cincin kuning di depan gedung; setelah semua langkah selesai mereka mendapat 10 koin. Hasil kuis & tugas ada di tab <b>📚 Hasil Kerja</b>. Format isi materi: <b>**tebal**</b>, <i>*miring*</i>, baris "- " = poin, "# " = subjudul. Materi yang disimpan langsung terkirim jika mode belajar sedang aktif.</p>
         <div class="mgrid" id="mGrid"></div>
+      </div>
+    </section>
+
+    <!-- ---------- HASIL KERJA ---------- -->
+    <section class="page hidden" id="tab-karya">
+      <div class="wrap" style="max-width:1300px">
+        <div class="row" style="margin-bottom:12px">
+          <h3 class="sec" style="margin:0;flex:1">📚 Hasil Kerja Siswa · Gedung LMS</h3>
+          <select class="inp" id="kRoom" style="width:auto;min-width:260px"></select>
+          <button class="btn ghost" id="kLoad">🔄 Muat</button>
+        </div>
+        <div id="kBody"><div class="empty">Pilih room untuk melihat hasil kerja siswa.</div></div>
       </div>
     </section>
 
@@ -271,6 +308,6 @@
 </div>
 <div id="printArea" class="hidden"></div>
 
-<script type="module" src="js/admin.js"></script>
+<script type="module" src="js/admin.js?v=3"></script>
 </body>
 </html>

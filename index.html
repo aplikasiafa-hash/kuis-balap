@@ -6,13 +6,13 @@
 <meta name="theme-color" content="#0b1530">
 <title>Kuis Balap – Pemain</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏁</text></svg>">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=3">
 <script src="js/config.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 <style>
   /* ---------- layar masuk ---------- */
-  #join { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; background: radial-gradient(ellipse at center, rgba(11,21,48,.25), rgba(11,21,48,.75)); }
-  .join-card { width: min(420px, 100%); padding: 26px 24px 22px; }
+  #join { position: fixed; inset: 0; z-index: 50; display: flex; padding: 16px; overflow-y: auto; -webkit-overflow-scrolling: touch; background: radial-gradient(ellipse at center, rgba(11,21,48,.25), rgba(11,21,48,.75)); }
+  .join-card { width: min(420px, 100%); padding: 26px 24px 22px; margin: auto; }
   .brand { text-align: center; margin-bottom: 18px; }
   .brand .logo { font-size: 44px; line-height: 1; filter: drop-shadow(0 4px 10px rgba(0,0,0,.4)); }
   .brand h1 { margin: 6px 0 2px; font-size: 28px; font-weight: 900; letter-spacing: -.01em; background: linear-gradient(90deg, #ffd84d, #ff8a3d); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -44,7 +44,11 @@
   /* joystick */
   #joy { position: absolute; left: 22px; bottom: 26px; width: 132px; height: 132px; border-radius: 50%; background: rgba(15, 30, 80, .45); border: 2px solid rgba(160,190,255,.35); touch-action: none; }
   #joy .knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #6fe3ff, #1d7fd6); border: 3px solid rgba(255,255,255,.85); box-shadow: 0 0 18px rgba(80,200,255,.55); }
-  #joyHint { position: absolute; left: 14px; bottom: 6px; font-size: 11px; color: #dbe6ff; background: rgba(10,20,50,.6); padding: 2px 8px; border-radius: 8px; }
+  #joyHint { position: absolute; left: 14px; bottom: 6px; font-size: 11px; color: #dbe6ff; background: rgba(10,20,50,.6); padding: 2px 8px; border-radius: 8px; pointer-events: none; }
+  #joy.float { opacity: .85; }
+  .conn-dot { width: 12px; height: 12px; border-radius: 50%; background: #9ca3af; align-self: center; box-shadow: 0 0 0 3px rgba(0,0,0,.25); }
+  .conn-dot.ok { background: #22c55e; } .conn-dot.bad { background: #f59e0b; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .3; } }
   .emotes { position: absolute; right: 12px; bottom: 16px; display: grid; grid-template-columns: repeat(4, 46px); gap: 7px; padding: 9px; }
   .emotes button { height: 46px; border-radius: 12px; border: 0; background: rgba(255,255,255,.1); font-size: 22px; }
   .emotes button:active { transform: scale(.92); }
@@ -118,7 +122,60 @@
   @media (max-width: 720px) and (orientation: portrait) {
     body.racing .tools { display: none; }
   }
-  @media (min-width: 721px) { #joyHint { display: block; } }
+  @media (max-width: 720px) {
+    #joyHint { left: 50%; transform: translateX(-50%); bottom: 210px; width: 86%; text-align: center; font-size: 12.5px; padding: 6px 10px; }
+  }
+  /* layar masuk di HP posisi miring: kartu melebar jadi 3 kolom agar tampil penuh */
+  @media (orientation: landscape) and (max-height: 600px) {
+    #join { padding: 8px 12px; }
+    .join-card { width: min(860px, 100%); padding: 14px 18px; display: grid; grid-template-columns: minmax(150px, 210px) 1fr; gap: 0 18px; align-items: center; }
+    .join-card .brand { margin: 0; }
+    .brand .logo { font-size: 34px; } .brand h1 { font-size: 23px; } .brand p { font-size: 12px; }
+    .join-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: start; }
+    .join-card .field { margin-bottom: 7px; gap: 3px; }
+    .join-card .field label { font-size: 11px; }
+    .join-card .inp { padding: 8px 11px; }
+    #codeInp { font-size: 19px; }
+    .swatches { gap: 6px; } .sw { aspect-ratio: auto; height: 30px; border-radius: 9px; }
+    #joinErr { min-height: 16px; margin: 2px 0 4px; font-size: 12.5px; }
+    #joinBtn { padding: 10px !important; font-size: 16px !important; }
+  }
+  @media (orientation: landscape) and (max-height: 600px) and (max-width: 560px) { .join-card { grid-template-columns: 1fr; } .join-grid { grid-template-columns: 1fr; } }
+  /* gedung LMS */
+  .lms-steps { display: flex; gap: 6px; margin: 10px 0 12px; flex-wrap: wrap; }
+  .lms-step { flex: 1; min-width: 92px; border: 1.5px solid var(--line); background: rgba(255,255,255,.06); color: #fff; border-radius: 12px; padding: 8px 6px; font-weight: 800; font-size: 13px; text-align: center; }
+  .lms-step.on { border-color: var(--yellow); background: rgba(255,200,61,.14); }
+  .lms-step.ok { border-color: #22c55e; }
+  .lms-step:disabled { opacity: .45; }
+  .lms-step small { display: block; font-size: 11px; color: var(--muted); font-weight: 700; margin-top: 2px; }
+  .lq { padding: 12px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid var(--line); margin-bottom: 10px; }
+  .lq.ok { border-color: #22c55e; } .lq.bad { border-color: #ff4d6d; }
+  .lq-t { font-weight: 800; margin-bottom: 8px; white-space: pre-wrap; }
+  .lq img { max-width: 100%; max-height: 34vh; border-radius: 10px; background: #fff; display: block; margin: 0 auto 8px; }
+  .lq-o { display: flex; gap: 9px; align-items: center; width: 100%; text-align: left; padding: 9px 11px; margin-top: 6px; border-radius: 11px; border: 1.5px solid rgba(160,190,255,.3); background: rgba(40,70,170,.35); color: #fff; font-weight: 700; font-size: 14.5px; }
+  .lq-o b { width: 26px; height: 26px; flex: none; border-radius: 8px; display: grid; place-items: center; background: rgba(255,255,255,.15); }
+  .lq-o.sel { background: #1d7fd6; border-color: #7dd3fc; } .lq-o.key { background: #15803d; border-color: #86efac; } .lq-o.no { background: #b91c1c; border-color: #fca5a5; }
+  .lms-score { text-align: center; padding: 14px; border-radius: 16px; background: rgba(255,255,255,.06); margin-bottom: 12px; }
+  .lms-score .big { font-size: 46px; font-weight: 900; line-height: 1; }
+  .lms-note { padding: 10px 12px; border-radius: 12px; background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.35); margin: 8px 0; font-size: 14px; }
+  .lms-note.warn { background: rgba(255,200,61,.1); border-color: rgba(255,200,61,.4); }
+  .lms-prev { max-width: 100%; max-height: 30vh; border-radius: 10px; background: #fff; display: block; margin: 8px 0; }
+
+  /* HP posisi miring (landscape): panel soal dipadatkan agar tetap terlihat */
+  @media (max-height: 520px) {
+    .me-card { width: 200px; padding: 8px 10px; } .next-hint { display: none; } .chips { margin-top: 5px; }
+    #raceTop { top: 6px; padding: 6px 12px 8px; } .track { margin-top: 5px; height: 10px; }
+    #qPanel { bottom: 6px; padding: 8px 12px 10px; }
+    .q-text { font-size: 14.5px; margin: 6px 0; max-height: 16vh; }
+    .q-img { max-height: 14vh; }
+    .opts { grid-template-columns: 1fr 1fr; gap: 6px; }
+    .opt { min-height: 36px; padding: 6px 8px; font-size: 13.5px; }
+    .opt .lt { width: 24px; height: 24px; }
+    #joy { width: 104px; height: 104px; bottom: 14px; }
+    .emotes { grid-template-columns: repeat(8, 34px); gap: 4px; padding: 5px; }
+    .emotes button { height: 34px; font-size: 16px; }
+    .top-pill { top: auto; bottom: 64px; }
+  }
 </style>
 </head>
 <body>
@@ -132,12 +189,18 @@
       <h1 id="appName">Kuis Balap</h1>
       <p>Belajar keliling kota, lalu berlomba sambil menjawab soal!</p>
     </div>
-    <div class="field"><label>Kode Room dari Guru</label><input class="inp" id="codeInp" maxlength="8" placeholder="ABC123" required></div>
-    <div class="field"><label>Nama Lengkap</label><input class="inp" id="nameInp" maxlength="24" placeholder="Nama kamu" required></div>
-    <div class="field"><label>Kelas (opsional)</label><input class="inp" id="kelasInp" maxlength="16" placeholder="mis. X-1"></div>
-    <div class="field"><label>Warna Robot</label><div class="swatches" id="swatches"></div></div>
-    <div id="joinErr"></div>
-    <button class="btn yellow block" id="joinBtn" style="font-size:17px;padding:13px">Masuk Kota 🚀</button>
+    <div class="join-grid">
+      <div>
+        <div class="field"><label>Kode Room dari Guru</label><input class="inp" id="codeInp" maxlength="8" placeholder="ABC123" required></div>
+        <div class="field"><label>Nama Lengkap</label><input class="inp" id="nameInp" maxlength="24" placeholder="Nama kamu" required></div>
+        <div class="field"><label>Kelas (opsional)</label><input class="inp" id="kelasInp" maxlength="16" placeholder="mis. X-1"></div>
+      </div>
+      <div>
+        <div class="field"><label>Warna Robot</label><div class="swatches" id="swatches"></div></div>
+        <div id="joinErr"></div>
+        <button class="btn yellow block" id="joinBtn" style="font-size:17px;padding:13px">Masuk Kota 🚀</button>
+      </div>
+    </div>
   </form>
 </div>
 
@@ -159,6 +222,7 @@
   </div>
   <div class="top-pill glass" id="topPill"><span id="locTxt">📍 Plaza Metropolis</span><span class="muted" id="onlineTxt">👥 0</span></div>
   <div class="tools">
+    <span class="conn-dot" id="connDot" title="Status koneksi"></span>
     <button class="icon-btn" id="sndBtn" title="Suara">🔊</button>
     <button class="icon-btn" id="setBtn" title="Pengaturan">⚙️</button>
     <button class="icon-btn" id="fsBtn" title="Layar penuh">⛶</button>
@@ -198,6 +262,6 @@
 <div id="bigMsg" class="hidden"></div>
 <div id="floatTxt"></div>
 
-<script type="module" src="js/player.js"></script>
+<script type="module" src="js/player.js?v=3"></script>
 </body>
 </html>

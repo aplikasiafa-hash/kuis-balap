@@ -1,9 +1,9 @@
 // ============================================================================
 //  KUIS BALAP – logika halaman PEMAIN
 // ============================================================================
-import { World, COLORS, EMOTES, MODE_INFO, DEFAULT_BUILDING_NAMES, locationName } from './world.js';
-import { Net, serverBase } from './net.js';
-import { $, $$, esc, toast, modal, fmtTime, confetti, sound, miniMd, youtubeEmbed, deviceQuality } from './ui.js';
+import { World, COLORS, EMOTES, MODE_INFO, DEFAULT_BUILDING_NAMES, locationName } from './world.js?v=3';
+import { Net, serverBase } from './net.js?v=3';
+import { $, $$, esc, toast, modal, fmtTime, confetti, sound, miniMd, youtubeEmbed, deviceQuality, compressImage } from './ui.js?v=3';
 
 const CFG = window.KB_CONFIG || {};
 const LS = {
@@ -63,6 +63,8 @@ $('#joinForm').addEventListener('submit', e => {
     onMsg,
     onState: (st, msg) => {
       $('#conn').classList.toggle('hidden', !(st === 'reconnecting' && S.me));
+      const dot = document.getElementById('connDot');
+      if (dot) { dot.className = 'conn-dot ' + (st === 'open' ? 'ok' : 'bad'); dot.title = st === 'open' ? 'Tersambung ke server' : 'Menyambungkan…'; }
       if (st === 'fatal') {
         if (!S.me) { joinErr(msg === 'noroom' ? 'Kode room tidak ditemukan.' : msg || 'Gagal masuk.'); resetJoinBtn(); }
         else fatalScreen(msg);
@@ -103,24 +105,49 @@ function onMsg(m) {
       S.meta = m.meta;
       if ('materi' in m) S.materi = m.materi;
       return applyPhase();
-    case 'race':
-      S.meta = m.meta; S.mine = m.mine; S.result = null; S.rank = []; S.curQ = null;
+    case 'race': {
+      const fresh = !m.meta.race || m.meta.race.no !== S.raceNo;
+      S.meta = m.meta; S.mine = m.mine; S.result = null; S.curQ = null; S.answering = false;
+      if (fresh) S.rank = [];
       return applyPhase();
+    }
     case 'rank': S.rank = m.d; world.setRank(m.d.filter(r => r[0] !== S.me?.sid)); return updateRaceTop();
     case 'res': return onResult(m);
     case 'q':
       if (S.mine) { S.mine.q = m.q; S.answering = false; renderQ(m.q); }
       return;
     case 'result': S.result = m.result; return showResult();
-    case 'learned':
+    case 'learned': // server versi lama
       S.me.learned = m.learned; S.me.coins = m.coins; S.me.poin = m.poin;
       sound.coin(); toast(`🪙 +10 koin! Gedung G${m.b + 1} selesai`, 'ok');
       if (m.learned.every(Boolean)) setTimeout(() => toast('🎉 Semua gedung selesai! Mobil sekarang bisa dipakai keliling kota.', 'big', 4000), 600);
       updateMe(); refreshBuildings();
       return;
+    case 'lms': return onLms(m);
+    case 'bq':
+      if (LMS.w && LMS.b === m.b) { LMS.qs = m.qs || []; LMS.kkm = m.kkm; LMS.ans = LMS.qs.map(() => -1); LMS.res = null; LMS.sending = false; if (!LMS.qs.length) toast('Kuis gedung ini belum tersedia.', 'bad'); renderLms(); }
+      return;
+    case 'bqr':
+      if (LMS.w && LMS.b === m.b) { LMS.res = m; LMS.sending = false; renderLms(); const md = LMS.w.querySelector('.modal'); if (md) md.scrollTop = 0; }
+      if (m.pass) sound.win(); else sound.bad();
+      return;
+    case 'tugas-ok':
+      toast('✅ Tugas terkirim ke guru', 'ok');
+      if (LMS.w && LMS.b === m.b) { LMS.mine = { text: LMS.draft || '', img: LMS.img || '' }; LMS.sending = false; LMS.edit = false; LMS.draft = ''; LMS.img = ''; renderLms(); }
+      return;
+    case 'karyaku':
+      if (LMS.w && LMS.b === m.b) { LMS.mine = m.w || { text: '', img: '' }; renderLms(); }
+      return;
+    case 'nilai':
+      S.me.lms ||= {};
+      if (m.st) S.me.lms[m.b] = m.st;
+      sound.coin();
+      toast(`✍️ Tugas G${m.b + 1} dinilai guru: ${m.nilai ?? '-'}${m.cat ? ' — "' + m.cat.slice(0, 80) + '"' : ''}`, 'ok', 6000);
+      if (LMS.w && LMS.b === m.b && LMS.step === 'tugas' && !LMS.edit) renderLms();
+      return;
     case 'refl-ok': S.reflSent = true; S.me.refl = true; if (S.reflOpen) { S.reflOpen.close(); S.reflOpen = null; } toast('✅ Refleksi terkirim ke guru', 'ok'); return;
-    case 'toast': toast(m.msg, m.big ? 'big' : '', m.big ? 5000 : 2600); if (m.big) sound.pop(); return;
-    case 'kicked': net && net.close(); fatalScreen('kicked'); return;
+    case 'toast': toast(m.msg, m.big ? 'big' : '', m.big ? 5000 : 2600); if (m.big) sound.pop(); else if (LMS.sending) { LMS.sending = false; renderLms(); } return;
+    case 'kicked': net && net.close(); if (LMS.w) LMS.w.close(); fatalScreen(m.msg || 'kicked'); return;
     case 'err': if (!['noroom', 'auth', 'lock', 'full', 'dup', 'name'].includes(m.code)) toast(m.msg, 'bad'); return;
   }
 }
@@ -139,6 +166,7 @@ function setPlayers(list) {
 function onWelcome(m) {
   S.offset = m.now - Date.now();
   S.me = m.you;
+  S.me.lms ||= {};
   S.meta = m.meta;
   S.materi = m.materi;
   S.mine = m.mine;
@@ -185,13 +213,15 @@ function applyPhase() {
     if (M.phase === 'race' && (world.view !== 'race' || S.raceNo !== M.race.no)) {
       S.raceNo = M.race.no;
       world.loadRace(M.race.mode, M.race.n, M.race.len);
+      if (M.race.maxWrong > 0 && M.phase === 'race' && !(S.mine && (S.mine.fin || S.mine.out))) toast(`❤️ Lomba ini: boleh salah paling banyak ${M.race.maxWrong}×. Lebih dari itu kamu berhenti.`, '', 6000);
       world.setRank(S.rank.filter(r => r[0] !== S.me.sid));
       world.camMode = 'self';
       S.finishedShown = 0;
       S.answering = false;
       S.curQ = null;
     }
-    if (S.mine) world.setSelfProgress(S.mine.prog, S.mine.fin);
+    if (S.mine) world.setSelfProgress(S.mine.prog, S.mine.fin, S.mine.out);
+    world.setRaceStart(M.race.startAt - now());
     $('#plazaUI').classList.add('hidden');
     $('#raceUI').classList.remove('hidden');
     $('#meCard').classList.add('hidden');
@@ -213,6 +243,7 @@ function applyPhase() {
     }
   } else {
     clearInterval(S.raceIv);
+    world.setViewShift(0);
     if (world.view !== 'plaza') { world.loadPlaza(); world.camMode = 'self'; }
     $('#plazaUI').classList.remove('hidden');
     $('#raceUI').classList.add('hidden');
@@ -225,6 +256,7 @@ function applyPhase() {
     if (M.phase === 'result' && S.result) showResult();
   }
   updateMe();
+  if (LMS.w && (!M.learn || M.phase === 'race' || !S.materi)) { LMS.w.close(); if (!M.learn) toast('Mode belajar ditutup guru.'); }
   // refleksi
   if (M.reflect && M.reflect.on && !S.me.refl && !S.reflSent && !S.reflOpen && M.phase !== 'race') openReflect(M.reflect.prompt);
   if ((!M.reflect || !M.reflect.on) && S.reflOpen) { S.reflOpen.close(); S.reflOpen = null; }
@@ -252,9 +284,10 @@ function refreshBuildings() {
 // ------------------------------------------------------------ gerak --------
 world.onSelfMove = (x, z, r, a, moving) => {
   if (!net || !net.open || !S.meta || S.meta.phase === 'race') return;
+  const rate = S.meta.posrate ?? 2000;
+  if (rate === 0) return; // guru mematikan posisi teman → tidak mengirim apa pun (paling hemat kuota)
   const L = S.lastPos, t = performance.now();
-  const rate = S.meta.posrate || 1000;
-  const changed = Math.hypot(x - L.x, z - L.z) > 0.4 || Math.abs(r - L.r) > 0.5 || a !== L.a;
+  const changed = Math.hypot(x - L.x, z - L.z) > 1.0 || Math.abs(r - L.r) > 0.8 || a !== L.a;
   if (!changed) return;
   // bergerak: kirim tiap `rate` ms · baru berhenti: kirim posisi akhir
   if (t - L.t >= rate || (!moving && t - L.t >= 250)) {
@@ -263,25 +296,43 @@ world.onSelfMove = (x, z, r, a, moving) => {
   }
 };
 
-// Joystick
+// Joystick: tombol bulat di kiri bawah, ATAU sentuh di mana saja pada setengah layar kiri (HP)
 (() => {
   const joy = $('#joy'), knob = $('.knob', joy);
-  let id = null, cx = 0, cy = 0, R = 50;
+  let id = null, cx = 0, cy = 0, R = 50, floating = false;
   const set = (dx, dy) => {
     const d = Math.hypot(dx, dy), k = d > R ? R / d : 1;
     dx *= k; dy *= k;
     knob.style.transform = `translate(${dx}px,${dy}px)`;
     world.input.x = dx / R; world.input.y = -dy / R;
   };
-  joy.addEventListener('pointerdown', e => {
-    id = e.pointerId; joy.setPointerCapture(id);
+  const start = (pid, x, y, float) => {
+    id = pid; floating = float;
+    if (float) { joy.classList.add('float'); joy.style.left = x - joy.offsetWidth / 2 + 'px'; joy.style.top = y - joy.offsetHeight / 2 + 'px'; joy.style.bottom = 'auto'; }
     const b = joy.getBoundingClientRect(); cx = b.left + b.width / 2; cy = b.top + b.height / 2; R = b.width * 0.38;
-    set(e.clientX - cx, e.clientY - cy); e.preventDefault();
-  });
-  joy.addEventListener('pointermove', e => { if (e.pointerId === id) set(e.clientX - cx, e.clientY - cy); });
-  const end = e => { if (e.pointerId !== id) return; id = null; set(0, 0); };
-  joy.addEventListener('pointerup', end); joy.addEventListener('pointercancel', end);
-  if (matchMedia('(pointer:fine)').matches) $('#joyHint').classList.remove('hidden');
+    set(x - cx, y - cy);
+    $('#joyHint').classList.add('hidden');
+  };
+  const end = e => {
+    if (e.pointerId !== id) return;
+    id = null; set(0, 0);
+    if (floating) { joy.classList.remove('float'); joy.style.left = joy.style.top = joy.style.bottom = ''; floating = false; }
+  };
+  joy.addEventListener('pointerdown', e => { try { joy.setPointerCapture(e.pointerId); } catch {} start(e.pointerId, e.clientX, e.clientY, false); e.preventDefault(); });
+  window.addEventListener('pointermove', e => { if (e.pointerId === id) set(e.clientX - cx, e.clientY - cy); });
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+  world.onTouchStart = e => {
+    if (e.pointerType === 'mouse' || world.view !== 'plaza' || id !== null || !S.me) return false;
+    if (e.clientX > window.innerWidth * 0.5) return false; // sisi kanan = putar kamera
+    start(e.pointerId, e.clientX, e.clientY, true);
+    return true;
+  };
+  const touch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+  const hint = $('#joyHint');
+  hint.textContent = touch ? '👆 Sentuh & geser di layar kiri untuk berjalan · geser layar kanan untuk memutar kamera' : 'Geser bulatan / tombol panah · WASD';
+  hint.classList.remove('hidden');
+  if (touch) setTimeout(() => hint.classList.add('hidden'), 12000);
 })();
 
 // Sapaan
@@ -317,44 +368,210 @@ setInterval(() => {
     if (b < 0 || !S.meta.learn || !S.materi) { btn.classList.add('hidden'); return; }
     const st = buildingStates()[b];
     btn.classList.remove('hidden');
-    btn.textContent = st === 2 ? `📖 Baca lagi G${b + 1}` : st === 1 ? `📖 Masuk G${b + 1} · ${buildingNames()[b]}` : `🔒 G${b + 1} terkunci – selesaikan gedung sebelumnya`;
+    btn.textContent = st === 2 ? `✅ G${b + 1} selesai · buka lagi` : st === 1 ? `🏛️ Masuk G${b + 1} · ${buildingNames()[b]}` : `🔒 G${b + 1} terkunci – selesaikan gedung sebelumnya`;
     btn.disabled = st === 0;
     if (st === 1) sound.tick();
   }
 }, 220);
-$('#enterBtn').addEventListener('click', () => openMateri(nearB));
+$('#enterBtn').addEventListener('click', () => openBuilding(nearB));
 window.addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA/.test(e.target.tagName)) return;
-  if ((e.code === 'KeyE' || e.code === 'Enter') && nearB >= 0 && !$('#enterBtn').classList.contains('hidden') && !$('#enterBtn').disabled && !document.querySelector('.modal-wrap')) openMateri(nearB);
+  if ((e.code === 'KeyE' || e.code === 'Enter') && nearB >= 0 && !$('#enterBtn').classList.contains('hidden') && !$('#enterBtn').disabled && !document.querySelector('.modal-wrap')) openBuilding(nearB);
 });
 
-function openMateri(i) {
-  if (i < 0 || !S.materi) return;
-  const b = S.materi.buildings[i];
-  const done = S.me.learned[i];
-  const yt = youtubeEmbed(b.video);
-  const w = modal(`
-    <div class="tag">G${i + 1} · ${esc(b.name)}</div>
-    <h2 style="margin-top:10px">${esc(b.title)}</h2>
+// ------------------------------------------------------------ gedung LMS ---
+// Alur tiap gedung: 📖 Materi → 📝 Kuis (KKM) → 📤 Tugas. Soal & kunci kuis tetap di server.
+const LMS = { w: null, b: -1, step: 'materi', qs: null, kkm: 0, ans: [], res: null, mine: null, edit: false, draft: '', img: '', sending: false, readT0: 0 };
+const lmsSt = b => (S.me.lms && S.me.lms[b]) || {};
+const fmtWhen = t => t ? new Date(t).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+function lmsSteps(b) {
+  const B = S.materi.buildings[b], st = lmsSt(b);
+  const steps = [{ k: 'materi', ic: '📖', t: 'Materi', ok: !!st.read, sub: st.read ? 'sudah dibaca' : 'baca dulu' }];
+  if (B.quiz) steps.push({ k: 'kuis', ic: '📝', t: 'Kuis', ok: !!(st.quiz && st.quiz.tries && st.quiz.best >= B.quiz.kkm), lock: !st.read, sub: st.quiz && st.quiz.tries ? 'nilai ' + st.quiz.best + ' · KKM ' + B.quiz.kkm : B.quiz.n + ' soal · KKM ' + B.quiz.kkm });
+  if (B.tugas) steps.push({ k: 'tugas', ic: '📤', t: 'Tugas', ok: !!(st.tugas && st.tugas.at), lock: !st.read, sub: st.tugas && st.tugas.at ? (st.tugas.nilai != null ? 'nilai ' + st.tugas.nilai : 'terkirim') : 'belum dikirim' });
+  return steps;
+}
+function openBuilding(i) {
+  if (i < 0 || !S.materi || !S.materi.buildings[i]) return;
+  if (LMS.w) LMS.w.close();
+  const steps = lmsSteps(i);
+  const first = steps.find(x => !x.ok && !x.lock) || steps[0];
+  Object.assign(LMS, { b: i, step: first.k, qs: null, ans: [], res: null, mine: null, edit: false, draft: '', img: '', sending: false, readT0: Date.now() });
+  LMS.w = modal('<div id="lmsBox"></div>', { onClose: () => { LMS.w = null; LMS.b = -1; clearInterval(LMS.readIv); } });
+  LMS.w.querySelector('.modal').style.width = 'min(780px, 100%)';
+  LMS.w.addEventListener('click', onLmsClick);
+  LMS.w.addEventListener('change', onLmsChange);
+  LMS.w.addEventListener('input', e => { if (e.target.id === 'tgText') LMS.draft = e.target.value; });
+  renderLms();
+}
+function renderLms() {
+  const box = LMS.w && LMS.w.querySelector('#lmsBox');
+  if (!box || !S.materi) return;
+  const i = LMS.b, B = S.materi.buildings[i], st = lmsSt(i), steps = lmsSteps(i);
+  if (!steps.some(x => x.k === LMS.step)) LMS.step = 'materi';
+  const body = LMS.step === 'kuis' ? lmsKuis(B, st) : LMS.step === 'tugas' ? lmsTugas(B, st) : lmsMateri(B, st);
+  box.innerHTML = `
+    <div style="display:flex;align-items:center;gap:8px"><span class="tag">G${i + 1} · ${esc(B.name)}</span><span style="flex:1"></span>${S.me.learned[i] ? '<span class="tag" style="background:#22c55e;color:#032312">✅ Gedung selesai</span>' : ''}<button class="btn ghost xs" data-x>✖</button></div>
+    ${steps.length > 1 ? `<div class="lms-steps">${steps.map((x, k) => `<button class="lms-step ${x.k === LMS.step ? 'on' : ''} ${x.ok ? 'ok' : ''}" data-step="${x.k}" ${x.lock ? 'disabled' : ''}>${x.ok ? '✅' : x.ic} ${k + 1}. ${x.t}<small>${x.lock ? '🔒 baca materi dulu' : esc(x.sub)}</small></button>`).join('')}</div>` : ''}
+    <div>${body}</div>`;
+  if (LMS.step === 'materi' && !st.read) readTimer();
+}
+function readTimer() {
+  clearInterval(LMS.readIv);
+  const tick = () => {
+    const btn = LMS.w && LMS.w.querySelector('#readBtn');
+    if (!btn) return clearInterval(LMS.readIv);
+    if (LMS.sending) return;
+    const n = 8 - Math.floor((Date.now() - LMS.readT0) / 1000);
+    if (n <= 0) { clearInterval(LMS.readIv); btn.disabled = false; btn.textContent = '✅ Saya sudah paham'; }
+    else { btn.disabled = true; btn.textContent = `✅ Saya sudah paham (${n})`; }
+  };
+  tick();
+  LMS.readIv = setInterval(tick, 500);
+}
+function lmsMateri(B, st) {
+  const yt = youtubeEmbed(B.video);
+  const next = B.quiz ? 'kuis' : B.tugas ? 'tugas' : '';
+  return `<h2 style="margin:${LMS.w && lmsSteps(LMS.b).length > 1 ? '0' : '10px'} 0 10px">${esc(B.title)}</h2>
     <div class="materi-body">
-      ${b.img ? `<img src="${esc(b.img)}" alt="">` : ''}
-      ${miniMd(b.body)}
-      ${yt ? `<div class="video"><iframe src="${yt}" allowfullscreen allow="encrypted-media"></iframe></div>` : b.video ? `<p><a class="btn cyan sm" href="${esc(b.video)}" target="_blank" rel="noopener">▶ Buka video materi</a></p>` : ''}
+      ${B.img ? `<img src="${esc(B.img)}" alt="">` : ''}
+      ${miniMd(B.body)}
+      ${yt ? `<div class="video"><iframe src="${yt}" allowfullscreen allow="encrypted-media"></iframe></div>` : B.video ? `<p><a class="btn cyan sm" href="${esc(B.video)}" target="_blank" rel="noopener">▶ Buka video materi</a></p>` : ''}
     </div>
     <div style="display:flex;gap:10px;margin-top:16px">
-      <button class="btn ghost" data-close>Tutup</button>
-      <button class="btn green" id="doneBtn" style="flex:1" ${done ? 'disabled' : ''}>${done ? '✅ Sudah selesai' : '✅ Saya sudah paham (8)'}</button>
-    </div>`);
-  if (done) return;
-  const btn = $('#doneBtn', w);
-  btn.disabled = true;
-  let n = 8;
-  const iv = setInterval(() => {
-    n--;
-    if (!document.body.contains(btn)) return clearInterval(iv);
-    if (n <= 0) { clearInterval(iv); btn.disabled = false; btn.textContent = '✅ Saya sudah paham'; } else btn.textContent = `✅ Saya sudah paham (${n})`;
-  }, 1000);
-  btn.addEventListener('click', () => { net.send({ t: 'learn', b: i }); w.close(); });
+      <button class="btn ghost" data-x>Tutup</button>
+      ${st.read ? (next ? `<button class="btn yellow" data-step="${next}" style="flex:1">Lanjut ke ${next === 'kuis' ? '📝 Kuis' : '📤 Tugas'} ▶</button>` : '<button class="btn green" style="flex:1" disabled>✅ Materi sudah selesai</button>')
+        : `<button class="btn green" id="readBtn" data-act="read" style="flex:1" disabled>${LMS.sending ? 'Menyimpan…' : '✅ Saya sudah paham (8)'}</button>`}
+    </div>`;
+}
+function quizCard(x, k, r) {
+  const a = LMS.ans[k];
+  return `<div class="lq ${r ? (r.ok ? 'ok' : 'bad') : ''}" data-qk="${k}">
+    <div class="lq-t">${r ? (r.ok ? '✅ ' : '❌ ') : ''}${k + 1}. ${esc(x.text)}</div>
+    ${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : ''}
+    ${x.opts.map((o, j) => `<button class="lq-o ${a === j ? 'sel' : ''} ${r && r.key === j ? 'key' : ''} ${r && !r.ok && a === j ? 'no' : ''}" data-o="${j}" ${r ? 'disabled' : ''}><b>${'ABCDE'[j]}</b><span>${esc(o)}</span></button>`).join('')}
+    ${r && r.exp ? `<div class="q-exp">💡 ${esc(r.exp)}</div>` : ''}
+  </div>`;
+}
+function lmsKuis(B, st) {
+  const Q = B.quiz, q = st.quiz;
+  if (LMS.res && LMS.qs) {
+    const R = LMS.res;
+    return `<div class="lms-score"><div class="big" style="color:${R.pass ? '#86efac' : '#fca5a5'}">${R.score}</div>
+        <div class="muted">${R.cor} dari ${R.n} benar · KKM ${R.kkm} · percobaan ke-${R.tries} · terbaik ${R.best}</div>
+        <div style="margin-top:6px;font-weight:900">${R.pass ? '🎉 Kamu sudah mencapai KKM!' : '💪 Belum mencapai KKM — pelajari lagi materinya lalu coba lagi.'}</div></div>
+      ${!R.pass && R.tries < 3 ? '<div class="small muted" style="text-align:center;margin-bottom:8px">Kunci jawaban ditampilkan setelah lulus atau setelah 3× mencoba.</div>' : ''}
+      ${LMS.qs.map((x, k) => quizCard(x, k, R.res[k])).join('')}
+      <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button class="btn ghost" data-step="materi">📖 Baca materi</button><button class="btn" data-act="retry">🔁 Kerjakan lagi</button><span style="flex:1"></span>${B.tugas ? '<button class="btn yellow" data-step="tugas">Lanjut ke 📤 Tugas ▶</button>' : '<button class="btn green" data-x>Selesai</button>'}</div>`;
+  }
+  if (LMS.qs) {
+    const n = LMS.ans.filter(a => a >= 0).length;
+    return `<div class="small muted" style="margin-bottom:8px">Pilih jawaban untuk setiap soal, lalu tekan <b>Kirim Jawaban</b>. KKM: <b>${LMS.kkm}</b></div>
+      ${LMS.qs.map((x, k) => quizCard(x, k)).join('')}
+      <div style="display:flex;gap:10px;align-items:center;margin-top:12px"><span class="muted small" id="lqCount">${n}/${LMS.qs.length} terjawab</span><span style="flex:1"></span><button class="btn yellow" data-act="submit" ${LMS.sending ? 'disabled' : ''}>${LMS.sending ? 'Memeriksa…' : '📨 Kirim Jawaban'}</button></div>`;
+  }
+  return `<div class="lms-score">${q && q.tries
+      ? `<div class="big" style="color:${q.best >= Q.kkm ? '#86efac' : '#fca5a5'}">${q.best}</div><div class="muted">nilai terbaik · ${q.tries}× mencoba · KKM ${Q.kkm}</div><div style="margin-top:6px;font-weight:900">${q.best >= Q.kkm ? '✅ Sudah mencapai KKM' : 'Belum mencapai KKM'}</div>`
+      : `<div style="font-size:42px">📝</div><div style="font-weight:900;font-size:18px">Kuis ${esc(B.name)}</div><div class="muted">${Q.n} soal pilihan ganda · KKM ${Q.kkm}</div>`}</div>
+    <div style="display:flex;gap:10px"><button class="btn yellow" data-act="startq" style="flex:1" ${LMS.sending ? 'disabled' : ''}>${LMS.sending ? 'Memuat soal…' : q && q.tries ? '🔁 Kerjakan lagi' : '▶ Mulai Kuis'}</button>${q && q.tries && B.tugas ? '<button class="btn" data-step="tugas">📤 Tugas ▶</button>' : ''}</div>`;
+}
+function lmsTugas(B, st) {
+  const T = B.tugas, t = st.tugas, sent = !!(t && t.at);
+  let h = `<div class="lms-note warn" style="white-space:pre-wrap"><b>📌 Tugas:</b> ${esc(T.prompt || 'Kerjakan tugas sesuai arahan guru.')}</div>`;
+  if (sent && !LMS.edit) {
+    h += `<div class="lms-note">✅ Tugas terkirim ${fmtWhen(t.at)}${t.img ? ' · dengan foto' : ''}.</div>`;
+    h += t.nilai != null
+      ? `<div class="lms-score"><div class="big" style="color:#86efac">${t.nilai}</div><div class="muted">nilai dari guru</div>${t.cat ? `<div style="margin-top:8px">💬 ${esc(t.cat)}</div>` : ''}</div>`
+      : '<div class="small muted">⏳ Menunggu dinilai guru. Nilai & catatan guru akan muncul di sini.</div>';
+    if (LMS.mine) h += `<div class="lq" style="margin-top:10px"><div class="small muted">Kirimanmu:</div>${LMS.mine.text ? `<div style="white-space:pre-wrap;margin-top:6px">${esc(LMS.mine.text)}</div>` : ''}${LMS.mine.img ? `<img class="lms-prev" src="${esc(LMS.mine.img)}" alt="">` : ''}</div>`;
+    h += `<div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">${LMS.mine ? '' : '<button class="btn ghost" data-act="mine">👀 Lihat kirimanku</button>'}<button class="btn ghost" data-act="edit">✏️ Kirim ulang</button><span style="flex:1"></span><button class="btn green" data-x>Tutup</button></div>`;
+    return h;
+  }
+  h += `<div class="field" style="margin-top:10px"><label>Jawaban / hasil kerjamu</label><textarea class="inp" id="tgText" rows="6" maxlength="5000" placeholder="Tulis jawabanmu di sini…">${esc(LMS.draft)}</textarea></div>
+    ${T.photo ? `<div class="field"><label>Foto hasil kerja (opsional)</label><label class="btn ghost sm" style="cursor:pointer;align-self:flex-start">📷 Ambil / pilih foto<input type="file" accept="image/*" id="tgFile" class="hidden"></label>${LMS.img ? `<img class="lms-prev" src="${LMS.img}" alt=""><button class="btn ghost xs" data-act="noimg" style="align-self:flex-start">✖ Hapus foto</button>` : ''}</div>` : ''}
+    ${sent && t.nilai != null ? '<div class="small" style="color:#ffc83d">⚠️ Mengirim ulang akan menghapus nilai sebelumnya; guru akan menilai lagi.</div>' : ''}
+    <div style="display:flex;gap:10px;margin-top:10px">${sent ? '<button class="btn ghost" data-act="canceledit">Batal</button>' : '<button class="btn ghost" data-x>Nanti saja</button>'}<span style="flex:1"></span><button class="btn yellow" data-act="sendtugas" ${LMS.sending ? 'disabled' : ''}>${LMS.sending ? 'Mengirim…' : '📨 Kirim Tugas'}</button></div>`;
+  return h;
+}
+function lmsSend(obj) {
+  if (!net || !net.send(obj)) { toast('Koneksi terputus, coba lagi sebentar.', 'bad'); return false; }
+  LMS.sending = true;
+  clearTimeout(LMS.sendTo);
+  LMS.sendTo = setTimeout(() => { if (LMS.sending) { LMS.sending = false; renderLms(); toast('Belum ada balasan server, coba lagi.', 'bad'); } }, 15000);
+  return true;
+}
+function onLmsClick(e) {
+  if (e.target.closest('[data-x]')) return LMS.w.close();
+  const stp = e.target.closest('[data-step]');
+  if (stp && !stp.disabled) { LMS.step = stp.dataset.step; if (LMS.step === 'materi') LMS.readT0 = Math.min(LMS.readT0, Date.now()); renderLms(); const md = LMS.w.querySelector('.modal'); if (md) md.scrollTop = 0; return; }
+  const o = e.target.closest('.lq-o');
+  if (o && !o.disabled && !LMS.res) {
+    const card = o.closest('[data-qk]'), k = +card.dataset.qk;
+    LMS.ans[k] = +o.dataset.o;
+    card.querySelectorAll('.lq-o').forEach(x => x.classList.toggle('sel', x === o));
+    const c = LMS.w.querySelector('#lqCount'); if (c) c.textContent = LMS.ans.filter(a => a >= 0).length + '/' + LMS.qs.length + ' terjawab';
+    sound.tick();
+    return;
+  }
+  const a = e.target.closest('[data-act]');
+  if (!a || a.disabled) return;
+  const b = LMS.b;
+  switch (a.dataset.act) {
+    case 'read': if (lmsSend({ t: 'learn', b })) { LMS.reading = true; renderLms(); } return;
+    case 'startq':
+      if (LMS.qs) { LMS.res = null; LMS.ans = LMS.qs.map(() => -1); return renderLms(); }
+      if (lmsSend({ t: 'bq', b })) renderLms();
+      return;
+    case 'retry': LMS.res = null; LMS.ans = LMS.qs.map(() => -1); renderLms(); { const md = LMS.w.querySelector('.modal'); if (md) md.scrollTop = 0; } return;
+    case 'submit': {
+      const empty = LMS.ans.filter(x => x < 0).length;
+      if (empty && !confirm(`Masih ada ${empty} soal belum dijawab. Tetap kirim?`)) return;
+      if (lmsSend({ t: 'bqa', b, ans: LMS.ans })) renderLms();
+      return;
+    }
+    case 'mine': net && net.send({ t: 'karyaku', b }); return;
+    case 'edit': LMS.edit = true; LMS.draft = (LMS.mine && LMS.mine.text) || LMS.draft; renderLms(); return;
+    case 'canceledit': LMS.edit = false; renderLms(); return;
+    case 'noimg': LMS.img = ''; renderLms(); return;
+    case 'sendtugas': {
+      const text = (LMS.draft || '').trim();
+      if (!text && !LMS.img) return toast('Tulis jawaban atau lampirkan foto dulu.', 'bad');
+      if (lmsSend({ t: 'tugas', b, text, img: LMS.img || '' })) renderLms();
+      return;
+    }
+  }
+}
+async function onLmsChange(e) {
+  if (e.target.id !== 'tgFile' || !e.target.files[0]) return;
+  const f = e.target.files[0];
+  toast('Memproses foto…');
+  try {
+    let d = '';
+    for (const [w, q] of [[1280, 0.72], [1024, 0.62], [820, 0.55], [640, 0.5]]) { d = await compressImage(f, w, q); if (d.length < 680000) break; }
+    if (d.length >= 680000) return toast('Foto terlalu besar, coba foto lain.', 'bad');
+    LMS.img = d;
+    const ta = LMS.w && LMS.w.querySelector('#tgText'); if (ta) LMS.draft = ta.value;
+    renderLms();
+  } catch { toast('Foto tidak bisa dibaca.', 'bad'); }
+}
+function onLms(m) {
+  S.me.lms ||= {};
+  S.me.lms[m.b] = m.st || {};
+  S.me.learned = m.learned; S.me.coins = m.coins; S.me.poin = m.poin;
+  if (m.done) {
+    sound.coin(); toast(`🪙 +10 koin! Gedung G${m.b + 1} selesai`, 'ok');
+    if (m.learned.every(Boolean)) setTimeout(() => toast('🎉 Semua gedung selesai! Mobil sekarang bisa dipakai keliling kota.', 'big', 4000), 600);
+  }
+  updateMe(); refreshBuildings(); nearB = -2;
+  if (LMS.w && LMS.b === m.b) {
+    if (LMS.reading && m.st && m.st.read) {
+      LMS.reading = false; LMS.sending = false;
+      const B = S.materi.buildings[m.b];
+      LMS.step = B.quiz ? 'kuis' : B.tugas ? 'tugas' : 'materi';
+      if (LMS.step !== 'materi') { const md = LMS.w.querySelector('.modal'); if (md) md.scrollTop = 0; }
+    }
+    if (LMS.step !== 'kuis' || !LMS.qs || LMS.res) renderLms();
+  }
 }
 
 function openReflect(prompt) {
@@ -373,9 +590,19 @@ function openReflect(prompt) {
 }
 
 // ------------------------------------------------------------ lomba --------
+function updateViewShift() {
+  const portrait = window.innerHeight > window.innerWidth;
+  const panel = $('#qPanel');
+  const racing = world.view === 'race';
+  let f = 0;
+  if (racing && portrait) f = panel.classList.contains('hidden') ? 0.06 : Math.min(0.3, (panel.offsetHeight / window.innerHeight) * 0.6);
+  world.setViewShift(f);
+}
+window.addEventListener('resize', updateViewShift);
 function raceTick() {
   clearInterval(S.raceIv);
   S.raceIv = setInterval(() => {
+    updateViewShift();
     const M = S.meta;
     if (!M || M.phase !== 'race' || !M.race) { clearInterval(S.raceIv); return; }
     const t = now();
@@ -401,11 +628,20 @@ function raceTick() {
     else if (big.dataset.n !== 'go' && big.dataset.n !== 'done') { big.classList.add('hidden'); big.dataset.n = 'done'; }
     if (left <= 0) { showWait('⏰ Waktu habis! Menunggu hasil…'); $('#qPanel').classList.add('hidden'); return; }
     if (S.mine && S.mine.fin) { showWait(finishWaitText()); $('#qPanel').classList.add('hidden'); return; }
+    if (S.mine && S.mine.out) { showWait(outWaitText()); $('#qPanel').classList.add('hidden'); return; }
     if (S.mine && S.mine.q && !S.curQ && !S.stalling) renderQ(S.mine.q);
-    if (S.mine && !S.mine.q && !S.mine.fin) showWait('Menyiapkan soal…');
+    // soal belum datang (koneksi sempat putus / pesan hilang) → minta ulang ke server
+    if (!S.curQ && !S.stalling && !S.answering && !(S.mine && (S.mine.fin || S.mine.out)) && t - R.startAt > 2000) {
+      showWait('⏳ Mengambil soal dari server…');
+      if (Date.now() - (S.syncAt || 0) > 4000) { S.syncAt = Date.now(); if (!(net && net.send({ t: 'sync' }))) net && net.check(3000); }
+    }
   }, 200);
 }
 function showWait(html) { const w = $('#waitBox'); w.innerHTML = html; w.classList.remove('hidden'); }
+function outWaitText() {
+  const R = S.meta.race;
+  return `⛔ <b>Kesempatan salah habis</b> (lebih dari ${R.maxWrong}× salah). Kamu berhenti di ${Math.round(((S.mine.prog || 0) / R.n) * R.len)} m.<br><span class="muted small">Nilaimu tetap dihitung dari jawaban yang sudah benar. Tunggu lomba selesai…</span>`;
+}
 function finishWaitText() {
   const fins = S.rank.filter(r => r[2] > 0).length;
   const pos = myPosition();
@@ -434,18 +670,25 @@ function renderQ(q) {
 }
 function updateScore() {
   const m = S.mine || {}, R = S.meta?.race;
-  $('#qScore').textContent = `Progres ${m.prog || 0}/${R ? R.n : 0} · ✓${m.cor || 0} ✗${m.wr || 0}`;
+  const life = R && R.maxWrong > 0 ? ` · ❤️ sisa salah ${Math.max(0, R.maxWrong - (m.miss || 0))}` : '';
+  $('#qScore').textContent = `Progres ${m.prog || 0}/${R ? R.n : 0} · ✓${m.cor || 0} ✗${m.wr || 0}${life}`;
 }
 function answer(i) {
   const q = S.curQ;
   if (!q || S.answering || S.stalling) return;
   if (now() < S.meta.race.startAt || now() > S.meta.race.endAt) return;
-  if (!net.send({ t: 'ans', q: q.qi, c: i })) return toast('Koneksi terputus, tunggu sebentar…', 'bad');
+  if (!net.send({ t: 'ans', q: q.qi, c: i })) { net.check(3000); return toast('Koneksi terputus, menyambung ulang…', 'bad'); }
   S.answering = true;
   S.pendingI = i;
   $$('#opts .opt').forEach(b => { b.disabled = true; if (+b.dataset.i === i) b.classList.add('pend'); });
   clearTimeout(S.ansTo);
-  S.ansTo = setTimeout(() => { if (S.answering) { S.answering = false; $$('#opts .opt').forEach(b => { b.disabled = false; b.classList.remove('pend'); }); } }, 7000);
+  S.ansTo = setTimeout(() => {
+    if (!S.answering) return;
+    S.answering = false;
+    $$('#opts .opt').forEach(b => { b.disabled = false; b.classList.remove('pend'); });
+    net.check(4000); // jawaban tidak berbalas → periksa koneksi
+    S.syncAt = 0; S.curQ = null; // minta soal terbaru dari server
+  }, 7000);
 }
 window.addEventListener('keydown', e => {
   if (world.view !== 'race' || /INPUT|TEXTAREA/.test(e.target.tagName) || !S.curQ) return;
@@ -466,21 +709,25 @@ function onResult(m) {
   const btns = $$('#opts .opt');
   btns.forEach(b => { b.disabled = true; b.classList.remove('pend'); });
   if (btns[S.pendingI]) btns[S.pendingI].classList.add(m.ok ? 'ok' : 'bad');
-  if (btns[m.ans]) btns[m.ans].classList.add('ok');
-  Object.assign(S.mine, { prog: m.prog, cor: m.cor, wr: m.wr, round: m.round, fin: m.fin, q: m.next });
-  world.setSelfProgress(m.prog, m.fin);
+  if (m.ans >= 0 && btns[m.ans]) btns[m.ans].classList.add('ok'); // kunci hanya terlihat jika guru mengizinkan
+  Object.assign(S.mine, { prog: m.prog, cor: m.cor, wr: m.wr, miss: m.miss || 0, round: m.round, fin: m.fin, out: m.out || 0, q: m.next });
+  world.setSelfProgress(m.prog, m.fin, m.out);
   updateScore();
   updateRaceTop();
   if (m.ok) { sound.ok(); world.boost(); floatText('BENAR! 🚀', '#86efac'); }
-  else { sound.bad(); world.stall(); floatText('SALAH ✗', '#fca5a5'); }
+  else {
+    sound.bad(); world.stall();
+    const R = S.meta.race, left = R.maxWrong > 0 ? R.maxWrong - (m.miss || 0) : -1;
+    floatText(m.out ? 'KESEMPATAN HABIS ⛔' : left === 0 ? 'SALAH ✗ · kesempatan terakhir!' : left > 0 ? `SALAH ✗ · sisa ${left}` : 'SALAH ✗', '#fca5a5');
+  }
   if (m.exp && !m.ok) { $('#qExp').innerHTML = '💡 ' + esc(m.exp); $('#qExp').classList.remove('hidden'); }
-  const delay = m.ok ? 800 : Math.max(1400, (S.meta.race.wrongDelay || 0) * 1000);
+  const delay = m.ok ? 800 : m.out ? 1600 : Math.max(1400, (S.meta.race.wrongDelay || 0) * 1000);
   S.stalling = true;
-  if (!m.ok && (S.meta.race.wrongDelay || 0) > 0) {
+  if (!m.ok && !m.out && (S.meta.race.wrongDelay || 0) > 0) {
     const st = $('#stall');
     st.classList.remove('hidden');
     let left = Math.ceil(delay / 1000);
-    const label = { mobil: 'Mesin mogok', perahu: 'Mesin tersendat', pesawat: 'Turbulensi', lari: 'Tersandung' }[S.meta.race.mode] || 'Tunggu';
+    const label = (MODE_INFO[S.meta.race.mode] && MODE_INFO[S.meta.race.mode].stall) || 'Tunggu';
     st.textContent = `💥 ${label}! Lanjut dalam ${left} detik…`;
     const iv = setInterval(() => { left--; if (left <= 0) clearInterval(iv); else st.textContent = `💥 ${label}! Lanjut dalam ${left} detik…`; }, 1000);
   }
@@ -497,6 +744,13 @@ function onResult(m) {
         setTimeout(() => big.classList.add('hidden'), 2200);
       }
       showWait(finishWaitText());
+    } else if (m.out) {
+      S.curQ = null;
+      $('#qPanel').classList.add('hidden');
+      const big = $('#bigMsg');
+      big.textContent = '⛔ BERHENTI'; big.classList.remove('hidden', 'pop'); void big.offsetWidth; big.classList.add('pop');
+      setTimeout(() => big.classList.add('hidden'), 2200);
+      showWait(outWaitText());
     } else if (m.next) renderQ(m.next);
     else { S.curQ = null; $('#qPanel').classList.add('hidden'); }
   }, delay);
@@ -552,12 +806,12 @@ function showResult() {
   modal(`
     <div class="podium-head">${head}<div class="muted small">${esc(R.title)} · ${R.n} soal · ${R.len} m</div></div>
     ${meRow ? `<div class="stats4">
-      <div><b>${meRow.fin ? fmtTime(meRow.fin) : meRow.dist + 'm'}</b><span>${meRow.fin ? 'Waktu' : 'Jarak'}</span></div>
+      <div><b>${meRow.fin ? fmtTime(meRow.fin) : meRow.dist + 'm'}</b><span>${meRow.fin ? 'Waktu' : meRow.out ? '⛔ Berhenti' : 'Jarak'}</span></div>
       <div><b>${acc}%</b><span>Akurasi</span></div>
       <div><b>${meRow.cor}</b><span>Benar</span></div>
       <div><b>${meRow.wr}</b><span>Salah</span></div>
     </div><div class="small muted" style="text-align:center;margin:-4px 0 12px">Nilai putaran utama: <b style="color:#fff;font-size:16px">${meRow.nilai}</b></div>` : ''}
-    <div class="rank-list">${top.map(r => `<div class="rank-row ${r.sid === S.me.sid ? 'me' : ''}"><span class="no">#${r.rank}</span><span>${esc(r.name)}${r.sid === S.me.sid ? ' (Kamu)' : ''}</span><span class="val">${r.fin ? fmtTime(r.fin) : r.dist + ' m'}</span></div>`).join('')}</div>
+    <div class="rank-list">${top.map(r => `<div class="rank-row ${r.sid === S.me.sid ? 'me' : ''}"><span class="no">#${r.rank}</span><span>${esc(r.name)}${r.sid === S.me.sid ? ' (Kamu)' : ''}</span><span class="val">${r.fin ? fmtTime(r.fin) : (r.out ? '⛔ ' : '') + r.dist + ' m'}</span></div>`).join('')}</div>
     <button class="btn block" style="margin-top:14px" data-close>Tutup</button>`);
 }
 
